@@ -58,6 +58,33 @@ export interface CardSummary {
   _id: string;
   title: string;
   boardId: string;
+  listId?: string;
+}
+
+export interface KanbanList {
+  _id: string;
+  title: string;
+  boardId: string;
+  position: number;
+  isDone: boolean;
+}
+
+export interface ProjectConfig {
+  defaultAgent?: string;
+  workspacePath?: string;
+  githubRepo?: string;
+  githubBaseBranch?: string;
+  autoRetryOnFailure?: boolean;
+  maxAutoRetries?: number;
+  verifyOnFirstDispatch?: boolean;
+  verifyCommands?: string[];
+}
+
+export interface BoardInfo {
+  _id: string;
+  name: string;
+  projectConfig?: ProjectConfig;
+  lists?: KanbanList[];
 }
 
 export interface StepEvent {
@@ -71,6 +98,7 @@ export interface StepEvent {
   status: TaskStatus;
   detail?: string;
   durationMs?: number;
+  catchUp?: boolean;
 }
 
 export interface WorkflowRun {
@@ -95,4 +123,13 @@ export interface EndflowConfig {
   eventLogPath: string;
   mattermostWebhook: string;
   stuckThresholdMin: number;
+  /** How many recently finished jobs to replay on startup (steps + stored logs). */
+  recentTasksLimit: number;
+  /** monitor = observe only; orchestrate = claim dispatches, run Cursor, move cards */
+  mode: 'monitor' | 'orchestrate';
+  runnerId: string;
+  workspaceFallback: string;
+  moveToDone: boolean;
+  openCursorApp: boolean;
+  cursorApiKey: string;
 }

@@ -1,12 +1,18 @@
 import fs from 'fs';
 import path from 'path';
-import type { AgentTask, CardSummary, EndflowConfig } from '../types.js';
+import type {
+  AgentTask,
+  BoardInfo,
+  CardSummary,
+  EndflowConfig,
+  KanbanList,
+} from '../types.js';
 
 export class KanbanClient {
   private base: string;
   private auth: Record<string, string>;
 
-  constructor(cfg: EndflowConfig) {
+  constructor(private cfg: EndflowConfig) {
     this.base = cfg.kanbanServer.replace(/\/$/, '') + '/api';
     this.auth = {
       Authorization: `Bearer ${cfg.apiKey}`,
@@ -21,9 +27,53 @@ export class KanbanClient {
     return res.json() as Promise<AgentTask[]>;
   }
 
+  async getPendingTasks(runnerId: string): Promise<AgentTask[]> {
+    const res = await fetch(
+      `${this.base}/agents/tasks/pending?runnerId=${encodeURIComponent(runnerId)}`,
+      { headers: this.auth },
+    );
+    if (!res.ok) throw new Error(`GET pending tasks failed: ${res.status}`);
+    return res.json() as Promise<AgentTask[]>;
+  }
+
   async getTask(taskId: string): Promise<AgentTask> {
     const res = await fetch(`${this.base}/agents/tasks/${taskId}`, { headers: this.auth });
     if (!res.ok) throw new Error(`GET task ${taskId} failed: ${res.status}`);
+    return res.json() as Promise<AgentTask>;
+  }
+
+  async claimTask(taskId: string, runnerId: string): Promise<AgentTask> {
+    const res = await fetch(`${this.base}/agents/tasks/${taskId}/claim`, {
+      method: 'PATCH',
+      headers: this.auth,
+      body: JSON.stringify({ claimedBy: runnerId }),
+    });
+    if (!res.ok) throw new Error(`Claim task failed: ${res.status}`);
+    return res.json() as Promise<AgentTask>;
+  }
+
+  async setTaskStatus(taskId: string, status: 'running' | 'completed' | 'failed'): Promise<AgentTask> {
+    const res = await fetch(`${this.base}/agents/tasks/${taskId}/status`, {
+      method: 'PATCH',
+      headers: this.auth,
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) throw new Error(`Set task status failed: ${res.status}`);
+    return res.json() as Promise<AgentTask>;
+  }
+
+  async postTaskResult(
+    taskId: string,
+    output: string,
+    status: 'completed' | 'failed',
+    terminalLog?: string,
+  ): Promise<AgentTask> {
+    const res = await fetch(`${this.base}/agents/tasks/${taskId}/result`, {
+      method: 'PATCH',
+      headers: this.auth,
+      body: JSON.stringify({ output, status, terminalLog }),
+    });
+    if (!res.ok) throw new Error(`Post task result failed: ${res.status}`);
     return res.json() as Promise<AgentTask>;
   }
 
@@ -31,6 +81,33 @@ export class KanbanClient {
     const res = await fetch(`${this.base}/cards/${cardId}`, { headers: this.auth });
     if (!res.ok) throw new Error(`GET card ${cardId} failed: ${res.status}`);
     return res.json() as Promise<CardSummary>;
+  }
+
+  async getBoard(boardId: string): Promise<BoardInfo> {
+    const res = await fetch(`${this.base}/boards/${boardId}`, { headers: this.auth });
+    if (!res.ok) throw new Error(`GET board ${boardId} failed: ${res.status}`);
+    return res.json() as Promise<BoardInfo>;
+  }
+
+  async moveCard(cardId: string, listId: string, position?: number): Promise<CardSummary> {
+    const res = await fetch(`${this.base}/cards/${cardId}/move`, {
+      method: 'PUT',
+      headers: this.auth,
+      body: JSON.stringify({ listId, position }),
+    });
+    if (!res.ok) throw new Error(`Move card failed: ${res.status}`);
+    return res.json() as Promise<CardSummary>;
+  }
+
+  findDoneList(lists: KanbanList[]): KanbanList | undefined {
+    return lists.find((l) => l.isDone) ?? lists.find((l) => /done/i.test(l.title));
+  }
+
+  findInProgressList(lists: KanbanList[]): KanbanList | undefined {
+    return (
+      lists.find((l) => /in progress/i.test(l.title)) ??
+      lists.find((l) => !l.isDone && !/to do|todo|backlog/i.test(l.title))
+    );
   }
 
   wsBase(server: string): string {
@@ -52,6 +129,11 @@ export function loadConfig(): EndflowConfig {
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const mode = (process.env.ENDFLOW_MODE || 'orchestrate').toLowerCase();
+  if (mode !== 'monitor' && mode !== 'orchestrate') {
+    throw new Error('ENDFLOW_MODE must be "monitor" or "orchestrate"');
+  }
+
   return {
     kanbanServer,
     apiKey,
@@ -60,6 +142,13 @@ export function loadConfig(): EndflowConfig {
     eventLogPath: process.env.ENDFLOW_EVENT_LOG || './data/endflow-events.jsonl',
     mattermostWebhook: process.env.ENDFLOW_MATTERMOST_WEBHOOK || '',
     stuckThresholdMin: Number(process.env.ENDFLOW_STUCK_THRESHOLD_MIN || 20),
+    recentTasksLimit: Number(process.env.ENDFLOW_RECENT_TASKS || 3),
+    mode: mode as 'monitor' | 'orchestrate',
+    runnerId: process.env.ENDFLOW_RUNNER_ID || 'endflow',
+    workspaceFallback: process.env.ENDFLOW_WORKSPACE_FALLBACK || process.cwd(),
+    moveToDone: (process.env.ENDFLOW_MOVE_TO_DONE || 'true').toLowerCase() !== 'false',
+    openCursorApp: (process.env.ENDFLOW_OPEN_CURSOR || 'true').toLowerCase() !== 'false',
+    cursorApiKey: process.env.CURSOR_API_KEY || '',
   };
 }
 
