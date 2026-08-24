@@ -39,7 +39,7 @@ function need(key, hint) {
 console.log('Endflow setup check\n');
 
 need('KANBAN_SERVER');
-need('KANBAN_API_KEY', 'Kanban → Settings → MCP Connection');
+need('KANBAN_API_KEY', 'kanban.naton.io → Settings → MCP Connection');
 need('ENDFLOW_BOARD_IDS');
 need('ENDFLOW_WORKSPACE_FALLBACK');
 
@@ -64,7 +64,7 @@ if (ok && boardId && env.KANBAN_API_KEY) {
       const board = await res.json();
       console.log(`✓ Kanban board reachable: "${board.name}"`);
     } else {
-      console.error(`✗ Kanban API ${res.status} — regenerate KANBAN_API_KEY on ${base}`);
+      console.error(`✗ Kanban API ${res.status} — check KANBAN_SERVER (Board Settings) and regenerate mcp_sec_ key on kanban.naton.io`);
       ok = false;
     }
   } catch (err) {
