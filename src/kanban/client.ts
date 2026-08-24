@@ -20,32 +20,40 @@ export class KanbanClient {
     };
   }
 
+  private async request(path: string, init?: RequestInit): Promise<Response> {
+    const res = await fetch(`${this.base}${path}`, { ...init, headers: { ...this.auth, ...init?.headers } });
+    if (res.status === 401) {
+      throw new Error(
+        'Kanban API returned 401 Unauthorized. Set a real KANBAN_API_KEY in .env — copy it from Open Kanban → Settings → MCP Connection (not the .env.example placeholder).',
+      );
+    }
+    return res;
+  }
+
   async getTasks(boardId?: string): Promise<AgentTask[]> {
     const qs = boardId ? `?boardId=${boardId}` : '';
-    const res = await fetch(`${this.base}/agents/tasks${qs}`, { headers: this.auth });
+    const res = await this.request(`/agents/tasks${qs}`);
     if (!res.ok) throw new Error(`GET tasks failed: ${res.status}`);
     return res.json() as Promise<AgentTask[]>;
   }
 
   async getPendingTasks(runnerId: string): Promise<AgentTask[]> {
-    const res = await fetch(
-      `${this.base}/agents/tasks/pending?runnerId=${encodeURIComponent(runnerId)}`,
-      { headers: this.auth },
+    const res = await this.request(
+      `/agents/tasks/pending?runnerId=${encodeURIComponent(runnerId)}`,
     );
     if (!res.ok) throw new Error(`GET pending tasks failed: ${res.status}`);
     return res.json() as Promise<AgentTask[]>;
   }
 
   async getTask(taskId: string): Promise<AgentTask> {
-    const res = await fetch(`${this.base}/agents/tasks/${taskId}`, { headers: this.auth });
+    const res = await this.request(`/agents/tasks/${taskId}`);
     if (!res.ok) throw new Error(`GET task ${taskId} failed: ${res.status}`);
     return res.json() as Promise<AgentTask>;
   }
 
   async claimTask(taskId: string, runnerId: string): Promise<AgentTask> {
-    const res = await fetch(`${this.base}/agents/tasks/${taskId}/claim`, {
+    const res = await this.request(`/agents/tasks/${taskId}/claim`, {
       method: 'PATCH',
-      headers: this.auth,
       body: JSON.stringify({ claimedBy: runnerId }),
     });
     if (!res.ok) throw new Error(`Claim task failed: ${res.status}`);
@@ -53,9 +61,8 @@ export class KanbanClient {
   }
 
   async setTaskStatus(taskId: string, status: 'running' | 'completed' | 'failed'): Promise<AgentTask> {
-    const res = await fetch(`${this.base}/agents/tasks/${taskId}/status`, {
+    const res = await this.request(`/agents/tasks/${taskId}/status`, {
       method: 'PATCH',
-      headers: this.auth,
       body: JSON.stringify({ status }),
     });
     if (!res.ok) throw new Error(`Set task status failed: ${res.status}`);
@@ -68,9 +75,8 @@ export class KanbanClient {
     status: 'completed' | 'failed',
     terminalLog?: string,
   ): Promise<AgentTask> {
-    const res = await fetch(`${this.base}/agents/tasks/${taskId}/result`, {
+    const res = await this.request(`/agents/tasks/${taskId}/result`, {
       method: 'PATCH',
-      headers: this.auth,
       body: JSON.stringify({ output, status, terminalLog }),
     });
     if (!res.ok) throw new Error(`Post task result failed: ${res.status}`);
@@ -78,21 +84,20 @@ export class KanbanClient {
   }
 
   async getCard(cardId: string): Promise<CardSummary> {
-    const res = await fetch(`${this.base}/cards/${cardId}`, { headers: this.auth });
+    const res = await this.request(`/cards/${cardId}`);
     if (!res.ok) throw new Error(`GET card ${cardId} failed: ${res.status}`);
     return res.json() as Promise<CardSummary>;
   }
 
   async getBoard(boardId: string): Promise<BoardInfo> {
-    const res = await fetch(`${this.base}/boards/${boardId}`, { headers: this.auth });
+    const res = await this.request(`/boards/${boardId}`);
     if (!res.ok) throw new Error(`GET board ${boardId} failed: ${res.status}`);
     return res.json() as Promise<BoardInfo>;
   }
 
   async moveCard(cardId: string, listId: string, position?: number): Promise<CardSummary> {
-    const res = await fetch(`${this.base}/cards/${cardId}/move`, {
+    const res = await this.request(`/cards/${cardId}/move`, {
       method: 'PUT',
-      headers: this.auth,
       body: JSON.stringify({ listId, position }),
     });
     if (!res.ok) throw new Error(`Move card failed: ${res.status}`);
@@ -120,8 +125,10 @@ export class KanbanClient {
 export function loadConfig(): EndflowConfig {
   const kanbanServer = process.env.KANBAN_SERVER || 'http://localhost:3002';
   const apiKey = process.env.KANBAN_API_KEY || '';
-  if (!apiKey) {
-    throw new Error('KANBAN_API_KEY is required. Copy .env.example to .env and set your MCP API key.');
+  if (!apiKey || apiKey.includes('your_key_here')) {
+    throw new Error(
+      'KANBAN_API_KEY is missing or still the .env.example placeholder. Open Kanban → Settings → MCP Connection → copy Client Secret into .env',
+    );
   }
 
   const boardIds = (process.env.ENDFLOW_BOARD_IDS || '')
@@ -141,6 +148,11 @@ export function loadConfig(): EndflowConfig {
     pollMs: Number(process.env.ENDFLOW_POLL_MS || 2000),
     eventLogPath: process.env.ENDFLOW_EVENT_LOG || './data/endflow-events.jsonl',
     mattermostWebhook: process.env.ENDFLOW_MATTERMOST_WEBHOOK || '',
+    mattermost: {
+      url: process.env.MATTERMOST_URL || '',
+      token: process.env.MATTERMOST_TOKEN || '',
+      notifyUsername: process.env.MATTERMOST_NOTIFY_USER || '',
+    },
     stuckThresholdMin: Number(process.env.ENDFLOW_STUCK_THRESHOLD_MIN || 20),
     recentTasksLimit: Number(process.env.ENDFLOW_RECENT_TASKS || 3),
     mode: mode as 'monitor' | 'orchestrate',
@@ -150,6 +162,12 @@ export function loadConfig(): EndflowConfig {
     openCursorApp: (process.env.ENDFLOW_OPEN_CURSOR || 'true').toLowerCase() !== 'false',
     cursorApiKey: process.env.CURSOR_API_KEY || '',
   };
+}
+
+/** Runner IDs to poll — Kanban sets targetRunner to boardId when unset on dispatch. */
+export function resolveRunnerIds(cfg: EndflowConfig): string[] {
+  if (cfg.boardIds.length) return cfg.boardIds;
+  return [cfg.runnerId];
 }
 
 export function ensureDataDir(filePath: string): void {

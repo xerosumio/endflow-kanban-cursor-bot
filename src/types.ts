@@ -115,6 +115,12 @@ export interface WorkflowRun {
   events: StepEvent[];
 }
 
+export interface MattermostNotifyConfig {
+  url: string;
+  token: string;
+  notifyUsername: string;
+}
+
 export interface EndflowConfig {
   kanbanServer: string;
   apiKey: string;
@@ -122,6 +128,7 @@ export interface EndflowConfig {
   pollMs: number;
   eventLogPath: string;
   mattermostWebhook: string;
+  mattermost: MattermostNotifyConfig;
   stuckThresholdMin: number;
   /** How many recently finished jobs to replay on startup (steps + stored logs). */
   recentTasksLimit: number;

@@ -57,6 +57,7 @@ export function detectSuccess(
   exitCode: number,
   streamSuccess?: boolean | null,
 ): boolean {
+  if (/usage limit|ActionRequiredError/i.test(output)) return false;
   if (streamSuccess === true) return true;
   if (streamSuccess === false) return false;
   if (exitCode !== 0) return false;
@@ -105,7 +106,12 @@ export async function runCursorAgent(opts: RunCursorAgentOptions): Promise<RunCu
     proc.stdout.on('data', (d: Buffer) => parser.feed(d.toString(), emit));
     proc.stderr.on('data', (d: Buffer) => {
       const s = d.toString();
-      if (s.trim()) emit(`[stderr] ${s}`);
+      if (s.trim()) {
+        if (/usage limit|ActionRequiredError/i.test(s)) {
+          emit('\n⚠ Cursor Agent usage limit reached. Upgrade to Cursor Pro or wait for your quota to reset.\n');
+        }
+        emit(`[stderr] ${s}`);
+      }
     });
     proc.on('error', (err) => {
       const s = `\nFailed to start Cursor agent: ${err.message}\n`;
