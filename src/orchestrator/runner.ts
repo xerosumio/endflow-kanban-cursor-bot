@@ -12,6 +12,7 @@ import {
   detectPartialCompletion,
   formatCompletionReport,
 } from '../mattermost/report.js';
+import { dashboardEmitter } from '../dashboard/emitter.js';
 
 export class EndflowOrchestrator {
   private client: KanbanClient;
@@ -24,16 +25,20 @@ export class EndflowOrchestrator {
   async pollOnce(): Promise<void> {
     if (this.busy) return;
 
+    dashboardEmitter.poll('Polling Kanban for pending Cursor tasks');
+
     for (const runnerId of resolveRunnerIds(this.cfg)) {
       const pending = await this.client.getPendingTasks(runnerId);
       const task = pending.find((t) => t.agent === 'cursor');
       if (!task) continue;
 
       this.busy = true;
+      dashboardEmitter.busy(true);
       try {
         await this.executeTask(task, runnerId);
       } finally {
         this.busy = false;
+        dashboardEmitter.busy(false);
       }
       return;
     }
@@ -43,6 +48,9 @@ export class EndflowOrchestrator {
       const pending = await this.client.getPendingTasks(runnerId);
       for (const task of pending) {
         if (task.agent !== 'cursor') {
+          dashboardEmitter.warn(
+            `Skipping task ${task._id.slice(-6)} — agent "${task.agent}" (Endflow only runs Cursor)`,
+          );
           console.warn(
             `[endflow] Skipping task ${task._id.slice(-6)} — agent "${task.agent}" (Endflow only runs Cursor)`,
           );
@@ -55,8 +63,18 @@ export class EndflowOrchestrator {
     const startedAt = Date.now();
     console.log(`[endflow] Orchestrating task ${task._id.slice(-6)} for card ${task.cardId.slice(-6)}`);
 
+    dashboardEmitter.taskSeen(task);
+    dashboardEmitter.emitStep(task, '03_runner_poll_visible', 'Endflow picked up this job from the pending queue');
+
     const board = await this.client.getBoard(task.boardId);
-    const card = await this.client.getCard(task.cardId);
+    const { card, cardApiAvailable } = await this.client.resolveCard(task);
+    dashboardEmitter.taskSeen(task, card.title);
+    if (!cardApiAvailable) {
+      dashboardEmitter.warn(
+        'MCP key cannot access /cards — card title from task prompt; move card manually on kanban.naton.io',
+        { taskId: task._id, cardTitle: card.title },
+      );
+    }
     const lists = board.lists ?? [];
     const workspace = resolveWorkspace(
       task.workspacePath,
@@ -65,19 +83,62 @@ export class EndflowOrchestrator {
     );
 
     const inProgressList = this.client.findInProgressList(lists);
-    if (inProgressList && card.listId !== inProgressList._id) {
-      await this.client.moveCard(task.cardId, inProgressList._id);
-      console.log(`[endflow] Moved "${card.title}" → ${inProgressList.title}`);
+    if (cardApiAvailable && inProgressList && card.listId !== inProgressList._id) {
+      const moved = await this.client.tryMoveCard(task.cardId, inProgressList._id);
+      if (moved) {
+        console.log(`[endflow] Moved "${card.title}" → ${inProgressList.title}`);
+        dashboardEmitter.emitStep(
+          { ...task, status: 'running' },
+          '05_task_running',
+          `Moved card to ${inProgressList.title}`,
+          card.title,
+        );
+      }
     }
 
     await this.client.claimTask(task._id, runnerId);
+    dashboardEmitter.emitStep(
+      { ...task, status: 'claimed' },
+      '04_task_claimed',
+      `Claimed by runner ${runnerId.slice(-6)}`,
+      card.title,
+    );
+
     await this.client.setTaskStatus(task._id, 'running');
+    dashboardEmitter.emitStep(
+      { ...task, status: 'running' },
+      '05_task_running',
+      'Execution started',
+      card.title,
+    );
+    dashboardEmitter.emitStep(
+      { ...task, status: 'running' },
+      '06_workspace_resolved',
+      `Working in ${workspace}`,
+      card.title,
+    );
 
     if (this.cfg.openCursorApp) {
       console.log(`[endflow] Opening Cursor on ${workspace}`);
+      dashboardEmitter.emitStep(
+        { ...task, status: 'running' },
+        '07_terminal_ws_connecting',
+        `Opening Cursor on ${workspace}`,
+        card.title,
+      );
       try {
         await openCursorWorkspace(workspace);
+        dashboardEmitter.emitStep(
+          { ...task, status: 'running' },
+          '08_terminal_ws_connected',
+          'Cursor workspace focused',
+          card.title,
+        );
       } catch (err) {
+        dashboardEmitter.warn(
+          `Could not focus Cursor app: ${err instanceof Error ? err.message : err}`,
+          { taskId: task._id, cardTitle: card.title },
+        );
         console.warn(
           `[endflow] Could not focus Cursor app: ${err instanceof Error ? err.message : err}`,
         );
@@ -88,7 +149,17 @@ export class EndflowOrchestrator {
     const wsBase = this.client.wsBase(this.cfg.kanbanServer);
     try {
       await relay.connect(wsBase, task._id, this.cfg.apiKey);
+      dashboardEmitter.emitStep(
+        { ...task, status: 'running' },
+        '08_terminal_ws_connected',
+        'Terminal relay connected to Kanban',
+        card.title,
+      );
     } catch (err) {
+      dashboardEmitter.warn(
+        `Terminal relay unavailable: ${err instanceof Error ? err.message : err}`,
+        { taskId: task._id, cardTitle: card.title },
+      );
       console.warn(`[endflow] Terminal relay unavailable: ${err instanceof Error ? err.message : err}`);
     }
 
@@ -105,17 +176,42 @@ export class EndflowOrchestrator {
       .join('\n');
 
     relay.sendOutput('Endflow started a new Cursor agent session for this card…\n');
+    dashboardEmitter.terminal(task._id, 'Endflow started a new Cursor agent session for this card…\n');
     console.log(`[endflow] Starting Cursor agent in ${workspace}`);
+    dashboardEmitter.emitStep(
+      { ...task, status: 'running' },
+      '10_agent_spawned',
+      'Cursor Agent CLI launched',
+      card.title,
+    );
 
+    let streamingEmitted = false;
     const result = await runCursorAgent({
       prompt: fullPrompt,
       cwd: workspace,
       apiKey: this.cfg.cursorApiKey || undefined,
       onOutput: (chunk) => {
         relay.sendOutput(chunk);
+        dashboardEmitter.terminal(task._id, chunk);
+        if (!streamingEmitted) {
+          streamingEmitted = true;
+          dashboardEmitter.emitStep(
+            { ...task, status: 'running' },
+            '11_agent_output_streaming',
+            'Agent output streaming',
+            card.title,
+          );
+        }
         process.stdout.write(chunk);
       },
     });
+
+    dashboardEmitter.emitStep(
+      { ...task, status: 'running' },
+      '12_agent_finished',
+      result.code === 0 ? 'Agent process exited cleanly' : `Agent exited with code ${result.code}`,
+      card.title,
+    );
 
     const hardSuccess = detectSuccess(result.output, result.code, result.streamSuccess);
     const partial = hardSuccess && detectPartialCompletion(result.output);
@@ -124,16 +220,35 @@ export class EndflowOrchestrator {
 
     relay.close(result.code);
     await this.client.postTaskResult(task._id, result.output, status, relay.getLog());
+    dashboardEmitter.emitStep(
+      { ...task, status },
+      '17_result_posted',
+      'Results saved back to Kanban',
+      card.title,
+    );
 
     let listMovedTo = inProgressList?.title || 'In Progress';
 
     if (success && this.cfg.moveToDone) {
       const doneList = this.client.findDoneList(lists);
-      if (doneList) {
-        await this.client.moveCard(task.cardId, doneList._id);
-        listMovedTo = doneList.title;
-        console.log(`[endflow] Moved "${card.title}" → ${doneList.title}`);
-      } else {
+      if (doneList && cardApiAvailable) {
+        const moved = await this.client.tryMoveCard(task.cardId, doneList._id);
+        if (moved) {
+          listMovedTo = doneList.title;
+          console.log(`[endflow] Moved "${card.title}" → ${doneList.title}`);
+          dashboardEmitter.emitStep(
+            { ...task, status: 'completed' },
+            '20_card_comment_added',
+            `Card moved to ${doneList.title}`,
+            card.title,
+          );
+        } else {
+          dashboardEmitter.warn('Could not move card to Done — MCP key lacks card write access', {
+            taskId: task._id,
+            cardTitle: card.title,
+          });
+        }
+      } else if (!doneList) {
         console.warn('[endflow] No Done list found on board — card left in place');
       }
     } else if (partial) {
@@ -154,6 +269,51 @@ export class EndflowOrchestrator {
       taskId: task._id,
       cardId: task.cardId,
     });
+
+    if (success) {
+      dashboardEmitter.emitStep(
+        { ...task, status: 'completed' },
+        '21_notification_sent',
+        isMattermostConfigured(this.cfg.mattermost)
+          ? `Mattermost DM sent to @${this.cfg.mattermost.notifyUsername}`
+          : 'Mattermost not configured — skipped DM',
+        card.title,
+      );
+      dashboardEmitter.emitStep(
+        { ...task, status: 'completed' },
+        '22_task_completed',
+        `Finished in ${Math.round((Date.now() - startedAt) / 1000)}s`,
+        card.title,
+      );
+      dashboardEmitter.success(`Task completed — "${card.title}"`, {
+        taskId: task._id,
+        cardTitle: card.title,
+      });
+    } else if (partial) {
+      dashboardEmitter.emitStep(
+        { ...task, status: 'failed' },
+        '23_task_failed',
+        'Partial completion — card stays in progress',
+        card.title,
+      );
+      dashboardEmitter.warn(`Partial completion — "${card.title}"`, {
+        taskId: task._id,
+        cardTitle: card.title,
+      });
+    } else {
+      dashboardEmitter.emitStep(
+        { ...task, status: 'failed' },
+        '23_task_failed',
+        'Task failed',
+        card.title,
+      );
+      dashboardEmitter.error(`Task failed — "${card.title}"`, {
+        taskId: task._id,
+        cardTitle: card.title,
+      });
+    }
+
+    dashboardEmitter.updateStatus(task._id, status);
 
     console.log(`[endflow] Task ${task._id.slice(-6)} ${reportStatus}`);
   }

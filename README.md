@@ -108,7 +108,10 @@ Leave this terminal open. You should see:
 [endflow] Endflow orchestrator — Kanban → Cursor → Done → Mattermost
 [endflow] Kanban server: https://…
 [endflow] Runner ID(s): 6a8525e936dd0334868ba84c
+[endflow] Dashboard → http://localhost:3847
 ```
+
+Open **http://localhost:3847** in your browser for the live dashboard — real-time workflow steps, agent terminal output, and activity log. UI is modeled after the Loom MCP Portal. See [docs/DASHBOARD.md](docs/DASHBOARD.md).
 
 ### Step 7 — Dispatch a test card
 
@@ -137,6 +140,8 @@ Endflow must stay running on the Mac where Cursor is installed whenever you want
 | `ENDFLOW_OPEN_CURSOR` | Open Cursor.app before agent run (macOS) |
 | `ENDFLOW_MOVE_TO_DONE` | Move card to Done on success |
 | `MATTERMOST_*` | Personal DM notifications on completion |
+| `ENDFLOW_DASHBOARD_ENABLED` | Enable live web dashboard (default `true`) |
+| `ENDFLOW_DASHBOARD_PORT` | Dashboard URL port (default `3847`) |
 
 ## Architecture
 
@@ -146,6 +151,7 @@ Endflow must stay running on the Mac where Cursor is installed whenever you want
 | **Kanban API (wellplay.io)** | Stores cards, AgentTasks, runner polling |
 | **Loom MCP** | How Cursor dispatches cards (`dispatch_agent`) — does **not** execute them |
 | **Endflow** | Local runner: poll → claim → Cursor → move card → Mattermost DM |
+| **Endflow Dashboard** | Live web UI at `:3847` — workflow timeline, terminal stream, activity log |
 | **Cursor CLI** | `agent -p --force --trust` in your workspace |
 
 ## Troubleshooting

@@ -1,4 +1,4 @@
-import { KanbanClient } from '../kanban/client.js';
+import { KanbanClient, cardFromTask } from '../kanban/client.js';
 import type { EndflowConfig } from '../types.js';
 import { isActiveTask, WorkflowTracker } from '../workflow/tracker.js';
 import {
@@ -9,6 +9,8 @@ import {
   formatStoredLogReplay,
   postMattermostAlert,
 } from '../observers/terminal.js';
+import { dashboardEmitter } from '../dashboard/emitter.js';
+import { getDashboardState } from '../dashboard/state.js';
 import { WORKFLOW_STEPS } from '../workflow/steps.js';
 import type { AgentTask } from '../types.js';
 
@@ -44,6 +46,7 @@ export async function runMonitor(cfg: EndflowConfig): Promise<void> {
   }
 
   const tracker = new WorkflowTracker(cfg, (event, run) => {
+    getDashboardState()?.recordStep(event, run);
     console.log(formatConsoleEvent(event, run));
     if (event.stepId === '23_task_failed' || event.stepId === '15_verification_failed') {
       void postMattermostAlert(cfg.mattermostWebhook, run, event);
@@ -69,6 +72,13 @@ export async function runMonitor(cfg: EndflowConfig): Promise<void> {
     }
     try {
       const card = await client.getCard(task.cardId);
+      if (!card) {
+        const fallback = cardFromTask(task);
+        tracker.setCardTitle(task.cardId, fallback.title);
+        cardTitleFetched.add(task.cardId);
+        cardTitles.set(task.cardId, fallback.title);
+        return fallback.title;
+      }
       tracker.setCardTitle(task.cardId, card.title);
       cardTitleFetched.add(task.cardId);
       cardTitles.set(task.cardId, card.title);

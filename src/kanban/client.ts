@@ -83,10 +83,18 @@ export class KanbanClient {
     return res.json() as Promise<AgentTask>;
   }
 
-  async getCard(cardId: string): Promise<CardSummary> {
-    const res = await this.request(`/cards/${cardId}`);
+  /** MCP client secrets cannot read /cards — fall back to task prompt metadata. */
+  async getCard(cardId: string): Promise<CardSummary | null> {
+    const res = await fetch(`${this.base}/cards/${cardId}`, { headers: this.auth });
+    if (res.status === 401) return null;
     if (!res.ok) throw new Error(`GET card ${cardId} failed: ${res.status}`);
     return res.json() as Promise<CardSummary>;
+  }
+
+  async resolveCard(task: AgentTask): Promise<{ card: CardSummary; cardApiAvailable: boolean }> {
+    const card = await this.getCard(task.cardId);
+    if (card) return { card, cardApiAvailable: true };
+    return { card: cardFromTask(task), cardApiAvailable: false };
   }
 
   async getBoard(boardId: string): Promise<BoardInfo> {
@@ -95,13 +103,16 @@ export class KanbanClient {
     return res.json() as Promise<BoardInfo>;
   }
 
-  async moveCard(cardId: string, listId: string, position?: number): Promise<CardSummary> {
-    const res = await this.request(`/cards/${cardId}/move`, {
+  /** Returns false when MCP key lacks card write access (401). */
+  async tryMoveCard(cardId: string, listId: string, position?: number): Promise<boolean> {
+    const res = await fetch(`${this.base}/cards/${cardId}/move`, {
       method: 'PUT',
+      headers: this.auth,
       body: JSON.stringify({ listId, position }),
     });
+    if (res.status === 401) return false;
     if (!res.ok) throw new Error(`Move card failed: ${res.status}`);
-    return res.json() as Promise<CardSummary>;
+    return true;
   }
 
   findDoneList(lists: KanbanList[]): KanbanList | undefined {
@@ -161,10 +172,21 @@ export function loadConfig(): EndflowConfig {
     moveToDone: (process.env.ENDFLOW_MOVE_TO_DONE || 'true').toLowerCase() !== 'false',
     openCursorApp: (process.env.ENDFLOW_OPEN_CURSOR || 'true').toLowerCase() !== 'false',
     cursorApiKey: process.env.CURSOR_API_KEY || '',
+    dashboardEnabled: (process.env.ENDFLOW_DASHBOARD_ENABLED || 'true').toLowerCase() !== 'false',
+    dashboardPort: Number(process.env.ENDFLOW_DASHBOARD_PORT || 3847),
   };
 }
 
 /** Runner IDs to poll — Kanban sets targetRunner to boardId when unset on dispatch. */
+export function cardFromTask(task: AgentTask): CardSummary {
+  const titleMatch = task.prompt.match(/^#\s+(.+?)(?:\n|$)/);
+  return {
+    _id: task.cardId,
+    boardId: task.boardId,
+    title: titleMatch?.[1]?.trim() || `Card ${task.cardId.slice(-6)}`,
+  };
+}
+
 export function resolveRunnerIds(cfg: EndflowConfig): string[] {
   if (cfg.boardIds.length) return cfg.boardIds;
   return [cfg.runnerId];

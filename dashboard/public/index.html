@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Endflow — Live Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface-2: #252836;
+    --border: #2a2d3a;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --green: #22c55e;
+    --yellow: #f59e0b;
+    --red: #ef4444;
+    --blue: #3b82f6;
+    --accent: #6366f1;
+    --purple: #a855f7;
+    --terminal-bg: #0c0e14;
+    --terminal-text: #a5b4fc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', system-ui, sans-serif;
+    min-height: 100vh;
+  }
+
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 18px 32px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(8px);
+  }
+  header .logo { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+  header .logo span { color: var(--accent); }
+  header .tag {
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px;
+  }
+  header nav { display: flex; gap: 4px; margin-left: 20px; }
+  header nav a {
+    font-size: 13px; font-weight: 500; padding: 6px 14px; border-radius: 6px;
+    color: var(--muted); text-decoration: none; transition: all .15s;
+  }
+  header nav a.active, header nav a:hover {
+    background: rgba(99,102,241,.15); color: var(--accent);
+  }
+  header .right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+  header .uptime { font-size: 12px; color: var(--muted); }
+  header .dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green); margin-right: 6px; animation: pulse 2s infinite;
+  }
+  header .dot.offline { background: var(--red); animation: none; }
+  header .dot.busy { background: var(--yellow); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  main { padding: 28px 32px 48px; max-width: 1280px; margin: 0 auto; opacity: 0; transition: opacity .25s; }
+
+  .hero {
+    background: linear-gradient(135deg, rgba(99,102,241,.1), rgba(168,85,247,.06));
+    border: 1px solid rgba(99,102,241,.22);
+    border-radius: 16px;
+    padding: 22px 26px;
+    margin-bottom: 28px;
+    display: flex; align-items: center; gap: 18px;
+  }
+  .hero-icon { font-size: 34px; line-height: 1; }
+  .hero h1 { font-size: 18px; font-weight: 800; letter-spacing: -.3px; margin-bottom: 4px; }
+  .hero p { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .hero-meta { margin-left: auto; text-align: right; font-size: 12px; color: var(--muted); }
+  .hero-meta strong { display: block; color: var(--text); font-size: 14px; font-weight: 700; }
+
+  .stats-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px;
+  }
+  .stat-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px 22px; position: relative; overflow: hidden;
+  }
+  .stat-card::after {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--purple)); opacity: .5;
+  }
+  .stat-card .label {
+    font-size: 11px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .8px; margin-bottom: 8px;
+  }
+  .stat-card .value { font-size: 30px; font-weight: 700; line-height: 1; }
+  .stat-card .sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 28px; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } .stats-row { grid-template-columns: repeat(2, 1fr); } }
+
+  .section { margin-bottom: 28px; }
+  .section-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .section-title {
+    font-size: 13px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .8px; color: var(--muted);
+  }
+  .section-badge {
+    font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 20px;
+    background: rgba(99,102,241,.12); color: var(--accent);
+  }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden;
+  }
+  .panel-body { padding: 16px 18px; }
+
+  .run-grid { display: grid; gap: 10px; }
+  .run-card {
+    border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+    cursor: pointer; transition: all .15s; background: rgba(255,255,255,.01);
+  }
+  .run-card:hover { border-color: rgba(99,102,241,.4); background: rgba(99,102,241,.04); }
+  .run-card.selected { border-color: var(--accent); background: rgba(99,102,241,.08); }
+  .run-card .title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .run-card .meta { font-size: 11px; color: var(--muted); font-family: 'Fira Code', monospace; margin-bottom: 10px; }
+  .run-card .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 20px;
+    text-transform: uppercase; letter-spacing: .4px;
+  }
+  .badge.running { background: rgba(34,197,94,.15); color: var(--green); }
+  .badge.pending { background: rgba(245,158,11,.15); color: var(--yellow); }
+  .badge.claimed { background: rgba(59,130,246,.15); color: var(--blue); }
+  .badge.completed { background: rgba(34,197,94,.15); color: var(--green); }
+  .badge.failed { background: rgba(239,68,68,.15); color: var(--red); }
+  .badge .dot-sm { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+  .progress-bar {
+    height: 6px; background: var(--border); border-radius: 99px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, var(--accent), var(--purple));
+    transition: width .4s ease;
+  }
+  .progress-label {
+    display: flex; justify-content: space-between; font-size: 11px;
+    color: var(--muted); margin-top: 6px;
+  }
+
+  .timeline { max-height: 420px; overflow-y: auto; padding-right: 4px; }
+  .phase-group { margin-bottom: 16px; }
+  .phase-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .7px;
+    color: var(--accent); margin-bottom: 8px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .step-item {
+    display: flex; gap: 12px; padding: 8px 0; position: relative;
+  }
+  .step-item:not(:last-child)::before {
+    content: ''; position: absolute; left: 11px; top: 28px; bottom: -4px;
+    width: 2px; background: var(--border);
+  }
+  .step-dot {
+    width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; border: 2px solid var(--border);
+    background: var(--surface-2); color: var(--muted); z-index: 1;
+  }
+  .step-item.done .step-dot {
+    background: rgba(34,197,94,.15); border-color: var(--green); color: var(--green);
+  }
+  .step-item.current .step-dot {
+    background: rgba(99,102,241,.2); border-color: var(--accent); color: var(--accent);
+    box-shadow: 0 0 0 4px rgba(99,102,241,.12);
+  }
+  .step-item.pending .step-dot { opacity: .45; }
+  .step-body { flex: 1; min-width: 0; }
+  .step-name { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+  .step-detail { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .step-time { font-size: 10px; color: var(--muted); margin-top: 3px; font-family: 'Fira Code', monospace; }
+
+  .terminal-wrap {
+    background: var(--terminal-bg); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; display: flex; flex-direction: column; min-height: 320px;
+  }
+  .terminal-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; background: #252836; border-bottom: 1px solid var(--border);
+    font-size: 12px; color: var(--muted);
+  }
+  .terminal-dots { display: flex; gap: 6px; }
+  .terminal-dots span { width: 10px; height: 10px; border-radius: 50%; }
+  .terminal-dots span:nth-child(1) { background: #ef4444; }
+  .terminal-dots span:nth-child(2) { background: #f59e0b; }
+  .terminal-dots span:nth-child(3) { background: #22c55e; }
+  .terminal-body {
+    flex: 1; padding: 14px 16px; overflow-y: auto; max-height: 360px;
+    font-family: 'Fira Code', monospace; font-size: 12px; line-height: 1.55;
+    color: var(--terminal-text); white-space: pre-wrap; word-break: break-word;
+  }
+
+  .log-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .7px; color: var(--muted); padding: 12px 14px 10px;
+    background: rgba(255,255,255,.02);
+  }
+  td { padding: 10px 14px; border-top: 1px solid var(--border); vertical-align: middle; }
+  tr:hover td { background: rgba(255,255,255,.02); }
+  .level-info { color: var(--blue); }
+  .level-warn { color: var(--yellow); }
+  .level-error { color: var(--red); }
+  .level-success { color: var(--green); }
+  .mono { font-family: 'Fira Code', monospace; font-size: 11px; color: var(--muted); }
+  .tag-agent {
+    display: inline-block; background: rgba(99,102,241,.15); color: var(--accent);
+    border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 600;
+  }
+
+  .empty {
+    padding: 36px 20px; text-align: center; color: var(--muted); font-size: 14px;
+    border: 1px dashed var(--border); border-radius: 10px;
+  }
+  .empty .emoji { font-size: 28px; margin-bottom: 8px; }
+
+  .config-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px;
+  }
+  .config-item {
+    background: rgba(255,255,255,.03); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px;
+  }
+  .config-item .k { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 4px; }
+  .config-item .v { font-size: 12px; font-weight: 500; word-break: break-all; }
+
+  footer {
+    text-align: center; padding: 24px; font-size: 12px; color: var(--muted);
+    border-top: 1px solid var(--border); margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">⚡ <span>Endflow</span></div>
+  <div class="tag">Live Monitor</div>
+  <nav>
+    <a href="/" class="active">Dashboard</a>
+    <a href="#timeline">Workflow</a>
+    <a href="#terminal">Terminal</a>
+    <a href="#activity">Activity</a>
+  </nav>
+  <div class="right">
+    <span class="uptime"><span class="dot" id="connDot"></span><span id="connLabel">Connecting…</span></span>
+  </div>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div class="hero-icon">🔄</div>
+    <div>
+      <h1>Kanban → Cursor → Done</h1>
+      <p>Real-time visibility into Endflow orchestration — workflow steps, agent output, and Kanban task state.</p>
+    </div>
+    <div class="hero-meta">
+      <strong id="modeLabel">—</strong>
+      <span id="kanbanLabel">Kanban server</span>
+    </div>
+  </div>
+
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="label">Active Runs</div>
+      <div class="value" id="statActive">—</div>
+      <div class="sub" id="statBusy">Endflow idle</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Completed</div>
+      <div class="value" id="statCompleted">—</div>
+      <div class="sub">successful workflows</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Failed</div>
+      <div class="value" id="statFailed">—</div>
+      <div class="sub">needs attention</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Poll Interval</div>
+      <div class="value" id="statPoll">—</div>
+      <div class="sub" id="statLastPoll">last poll —</div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="section">
+      <div class="section-head">
+        <div class="section-title">Active & Recent Runs</div>
+        <span class="section-badge" id="runCount">0 runs</span>
+      </div>
+      <div class="panel"><div class="panel-body"><div class="run-grid" id="runGrid"></div></div></div>
+    </div>
+
+    <div class="section" id="timeline">
+      <div class="section-head">
+        <div class="section-title">Workflow Timeline</div>
+        <span class="section-badge" id="phaseLabel">Select a run</span>
+      </div>
+      <div class="panel"><div class="panel-body timeline" id="timelineBody"></div></div>
+    </div>
+  </div>
+
+  <div class="section" id="terminal">
+    <div class="section-head">
+      <div class="section-title">Live Agent Terminal</div>
+      <span class="section-badge" id="terminalTask">No task selected</span>
+    </div>
+    <div class="terminal-wrap">
+      <div class="terminal-header">
+        <div class="terminal-dots"><span></span><span></span><span></span></div>
+        <span id="terminalPath">~/workspace</span>
+        <span id="terminalStatus">waiting…</span>
+      </div>
+      <div class="terminal-body" id="terminalBody">Waiting for agent output…</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <div class="section-title">Endflow Configuration</div>
+    </div>
+    <div class="config-grid" id="configGrid"></div>
+  </div>
+
+  <div class="section" id="activity">
+    <div class="section-head">
+      <div class="section-title">Activity Log</div>
+      <span class="section-badge">real-time</span>
+    </div>
+    <div class="log-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Level</th>
+            <th>Message</th>
+            <th>Task</th>
+          </tr>
+        </thead>
+        <tbody id="activityBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<footer>
+  Endflow Dashboard · <span id="footerUptime">uptime —</span> · WebSocket live stream · Modeled after Loom MCP Portal UI
+</footer>
+
+<script>
+const state = {
+  status: null,
+  runs: [],
+  steps: [],
+  events: [],
+  activity: [],
+  terminals: {},
+  selectedTaskId: null,
+  ws: null,
+};
+
+const PHASE_ORDER = [
+  'Getting started', 'Picking up the job', 'Working', 'Checking the code',
+  'Wrapping up', 'Trying again', 'Finished', 'Warning',
+];
+
+function fmtTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function fmtUptime(sec) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+function stepProgress(run) {
+  if (!state.steps.length) return 0;
+  const idx = state.steps.findIndex(s => s.id === run.currentStep);
+  return Math.max(0, Math.round(((idx + 1) / state.steps.length) * 100));
+}
+
+function renderStats() {
+  const s = state.status;
+  if (!s) return;
+  document.getElementById('statActive').textContent = s.activeRuns;
+  document.getElementById('statCompleted').textContent = s.completedRuns;
+  document.getElementById('statFailed').textContent = s.failedRuns;
+  document.getElementById('statPoll').textContent = (s.pollMs / 1000) + 's';
+  document.getElementById('statLastPoll').textContent = s.lastPollAt ? `last poll ${fmtTime(s.lastPollAt)}` : 'waiting for first poll';
+  document.getElementById('statBusy').textContent = s.busy ? 'Endflow busy — running a task' : 'Endflow idle — polling Kanban';
+  document.getElementById('modeLabel').textContent = s.mode.toUpperCase() + ' mode';
+  document.getElementById('kanbanLabel').textContent = s.kanbanServer.replace(/^https?:\/\//, '');
+  document.getElementById('footerUptime').textContent = 'uptime ' + fmtUptime(s.uptimeSec);
+
+  const dot = document.getElementById('connDot');
+  dot.className = 'dot' + (s.busy ? ' busy' : '');
+  document.getElementById('connLabel').textContent = s.busy
+    ? `Running · ${fmtUptime(s.uptimeSec)}`
+    : `Online · ${fmtUptime(s.uptimeSec)}`;
+
+  const grid = document.getElementById('configGrid');
+  grid.innerHTML = [
+    ['Kanban Server', s.kanbanServer],
+    ['Board IDs', s.boardIds.join(', ') || '—'],
+    ['Workspace', s.workspaceFallback],
+    ['Open Cursor', s.openCursor ? 'Yes' : 'No'],
+    ['Move to Done', s.moveToDone ? 'Yes' : 'No'],
+    ['Mattermost', s.mattermostConfigured ? 'Configured' : 'Not configured'],
+    ['WS Clients', String(s.wsClients)],
+    ['Total Events', String(s.totalEvents)],
+  ].map(([k,v]) => `<div class="config-item"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('');
+}
+
+function renderRuns() {
+  const el = document.getElementById('runGrid');
+  document.getElementById('runCount').textContent = state.runs.length + ' run' + (state.runs.length === 1 ? '' : 's');
+
+  if (!state.runs.length) {
+    el.innerHTML = `<div class="empty"><div class="emoji">💤</div>No workflow runs yet.<br>Dispatch a Cursor agent from Kanban to see live progress here.</div>`;
+    return;
+  }
+
+  el.innerHTML = state.runs.map(run => {
+    const pct = stepProgress(run);
+    const selected = run.taskId === state.selectedTaskId ? ' selected' : '';
+    const title = run.cardTitle || ('Card ' + run.cardId.slice(-6));
+    return `<div class="run-card${selected}" data-task="${run.taskId}">
+      <div class="title">${esc(title)}</div>
+      <div class="meta">task ${run.taskId.slice(-8)} · ${run.agent}</div>
+      <div class="badges">
+        <span class="badge ${run.status}"><span class="dot-sm"></span>${run.status}</span>
+        <span class="tag-agent">${run.completedSteps.length}/${state.steps.length || 24} steps</span>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+      <div class="progress-label"><span>${esc(run.currentStep.replace(/^\d+_/, '').replace(/_/g, ' '))}</span><span>${pct}%</span></div>
+    </div>`;
+  }).join('');
+
+  el.querySelectorAll('.run-card').forEach(card => {
+    card.addEventListener('click', () => selectRun(card.dataset.task));
+  });
+
+  if (!state.selectedTaskId && state.runs.length) selectRun(state.runs[0].taskId);
+}
+
+function renderTimeline() {
+  const el = document.getElementById('timelineBody');
+  const run = state.runs.find(r => r.taskId === state.selectedTaskId);
+  if (!run || !state.steps.length) {
+    el.innerHTML = `<div class="empty"><div class="emoji">📋</div>Select a run to view the full 24-step workflow timeline.</div>`;
+    document.getElementById('phaseLabel').textContent = 'Select a run';
+    return;
+  }
+
+  const completed = new Set(run.completedSteps);
+  const current = run.currentStep;
+  const eventsByStep = {};
+  (run.events || []).forEach(e => { eventsByStep[e.stepId] = e; });
+
+  const phases = [...new Set(state.steps.map(s => s.phase))].sort((a,b) => PHASE_ORDER.indexOf(a) - PHASE_ORDER.indexOf(b));
+
+  document.getElementById('phaseLabel').textContent = run.cardTitle || run.taskId.slice(-8);
+
+  el.innerHTML = phases.map(phase => {
+    const steps = state.steps.filter(s => s.phase === phase);
+    return `<div class="phase-group">
+      <div class="phase-title">${esc(phase)}</div>
+      ${steps.map((step, i) => {
+        const done = completed.has(step.id);
+        const isCurrent = step.id === current && !['completed','failed'].includes(run.status);
+        const cls = done ? 'done' : isCurrent ? 'current' : 'pending';
+        const ev = eventsByStep[step.id];
+        const icon = done ? '✓' : String(step.order);
+        return `<div class="step-item ${cls}">
+          <div class="step-dot">${icon}</div>
+          <div class="step-body">
+            <div class="step-name">${esc(step.name)}</div>
+            <div class="step-detail">${esc(ev?.detail || step.description)}</div>
+            ${ev ? `<div class="step-time">${fmtTime(ev.ts)}${ev.durationMs ? ' · +' + ev.durationMs + 'ms' : ''}</div>` : ''}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+}
+
+function renderTerminal() {
+  const run = state.runs.find(r => r.taskId === state.selectedTaskId);
+  const out = state.terminals[state.selectedTaskId] || '';
+  document.getElementById('terminalTask').textContent = run
+    ? (run.cardTitle || run.taskId.slice(-8))
+    : 'No task selected';
+  document.getElementById('terminalPath').textContent = state.status?.workspaceFallback || '~/workspace';
+  document.getElementById('terminalStatus').textContent = run ? run.status : 'idle';
+  const body = document.getElementById('terminalBody');
+  body.textContent = out || 'Waiting for agent output…';
+  body.scrollTop = body.scrollHeight;
+}
+
+function renderActivity() {
+  const tbody = document.getElementById('activityBody');
+  const rows = [...state.activity].reverse().slice(0, 60);
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="4" class="empty">No activity yet</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(a => `<tr>
+    <td class="mono">${fmtTime(a.ts)}</td>
+    <td class="level-${a.level}">${a.level}</td>
+    <td>${esc(a.message)}</td>
+    <td class="mono">${a.taskId ? a.taskId.slice(-8) : '—'}</td>
+  </tr>`).join('');
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function selectRun(taskId) {
+  state.selectedTaskId = taskId;
+  renderRuns();
+  renderTimeline();
+  renderTerminal();
+  fetch('/api/runs/' + taskId).then(r => r.json()).then(data => {
+    if (data.terminal) state.terminals[taskId] = data.terminal;
+    renderTerminal();
+  }).catch(() => {});
+}
+
+function upsertRun(run) {
+  const idx = state.runs.findIndex(r => r.taskId === run.taskId);
+  if (idx >= 0) state.runs[idx] = run;
+  else state.runs.unshift(run);
+  state.runs.sort((a,b) => new Date(b.lastUpdatedAt) - new Date(a.lastUpdatedAt));
+}
+
+function handleMessage(msg) {
+  switch (msg.type) {
+    case 'snapshot':
+      state.status = msg.status;
+      state.runs = msg.runs || [];
+      state.steps = msg.steps || [];
+      state.events = msg.events || [];
+      state.activity = msg.activity || [];
+      break;
+    case 'status':
+      state.status = msg.status;
+      break;
+    case 'step':
+    case 'run_update':
+      upsertRun(msg.run);
+      if (msg.type === 'step') state.events.push(msg.event);
+      break;
+    case 'terminal':
+      state.terminals[msg.taskId] = (state.terminals[msg.taskId] || '') + msg.chunk;
+      if (msg.taskId === state.selectedTaskId) renderTerminal();
+      break;
+    case 'activity':
+      state.activity.push(msg.entry);
+      break;
+  }
+  renderStats();
+  renderRuns();
+  renderTimeline();
+  if (msg.type === 'terminal' && msg.taskId === state.selectedTaskId) renderTerminal();
+  renderActivity();
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  state.ws = new WebSocket(`${proto}://${location.host}/api/stream`);
+
+  state.ws.onopen = () => {
+    document.getElementById('connLabel').textContent = 'Live · connected';
+    document.getElementById('main').style.opacity = '1';
+  };
+
+  state.ws.onmessage = (ev) => {
+    try { handleMessage(JSON.parse(ev.data)); } catch {}
+  };
+
+  state.ws.onclose = () => {
+    document.getElementById('connDot').className = 'dot offline';
+    document.getElementById('connLabel').textContent = 'Reconnecting…';
+    setTimeout(connect, 2000);
+  };
+}
+
+connect();
+
+setInterval(async () => {
+  try {
+    const s = await fetch('/api/status').then(r => r.json());
+    state.status = s;
+    renderStats();
+  } catch {}
+}, 5000);
+</script>
+</body>
+</html>

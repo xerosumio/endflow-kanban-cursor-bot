@@ -139,4 +139,6 @@ export interface EndflowConfig {
   moveToDone: boolean;
   openCursorApp: boolean;
   cursorApiKey: string;
+  dashboardEnabled: boolean;
+  dashboardPort: number;
 }
