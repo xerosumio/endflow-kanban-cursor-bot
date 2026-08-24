@@ -33,7 +33,7 @@ Personal Mattermost DM with completion report
 ### Step 1 — Install Endflow on your Mac
 
 ```bash
-git clone https://github.com/hishammunawar-prog/endflow-kanban-cursor-bot.git
+git clone https://github.com/xerosumio/endflow-kanban-cursor-bot.git
 cd endflow-kanban-cursor-bot
 npm install
 cp .env.example .env
@@ -162,7 +162,7 @@ Endflow must stay running on the Mac where Cursor is installed whenever you want
 ## Related
 
 - [Loom MCP portal](https://loom.prod.wellplay.io) — dispatch cards from Cursor
-- [Endflow repo](https://github.com/hishammunawar-prog/endflow-kanban-cursor-bot)
+- [Endflow repo](https://github.com/xerosumio/endflow-kanban-cursor-bot)
 
 ## License
 
