@@ -31,7 +31,13 @@ async function mmFetch<T>(cfg: MattermostConfig, path: string, init?: RequestIni
     const body = await res.text().catch(() => '');
     throw new Error(`Mattermost ${path} failed (${res.status}): ${body.slice(0, 200)}`);
   }
-  return res.json() as Promise<T>;
+  const text = await res.text();
+  if (!text) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Mattermost ${path} returned non-JSON response: ${text.slice(0, 200)}`);
+  }
 }
 
 async function getBotUserId(cfg: MattermostConfig): Promise<string> {
@@ -64,6 +70,10 @@ export async function sendDirectMessage(cfg: MattermostConfig, message: string):
 
   const botUserId = await getBotUserId(cfg);
   const target = await getUserByUsername(cfg, cfg.notifyUsername);
+  if (target.id === botUserId) {
+    console.warn(`[endflow] Mattermost notify user "${cfg.notifyUsername}" is the bot itself — skipping DM`);
+    return;
+  }
   const channelId = await getOrCreateDirectChannel(cfg, botUserId, target.id);
 
   await mmFetch<{ id: string }>(cfg, '/posts', {
