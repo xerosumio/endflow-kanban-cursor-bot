@@ -18,7 +18,7 @@ function truncate(text: string, max: number): string {
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
-  const sec = Math.round(ms / 1000);
+  const sec = Math.floor(ms / 1000);
   if (sec < 60) return `${sec}s`;
   const min = Math.floor(sec / 60);
   const rem = sec % 60;

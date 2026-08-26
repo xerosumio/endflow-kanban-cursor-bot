@@ -173,7 +173,9 @@ export class DashboardState {
       failedRuns: runs.filter((r) => r.status === 'failed').length,
       totalEvents: this.events.length,
       wsClients: this.wsClients,
-      mattermostConfigured: Boolean(this.cfg.mattermost.token && this.cfg.mattermost.notifyUsername),
+      mattermostConfigured: Boolean(
+        this.cfg.mattermost.url && this.cfg.mattermost.token && this.cfg.mattermost.notifyUsername,
+      ),
     };
   }
 
