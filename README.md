@@ -1,3 +1,4 @@
+<!-- NCoder flow demo 2026-08-26 -->
 # Endflow — Naton Kanban → Cursor → Done Bot
 
 **Endflow** is a local agent runner for **Naton company Kanban** ([kanban.naton.io](https://kanban.naton.io)). When someone dispatches a card, Endflow picks it up via the Kanban REST API, opens your Cursor workspace, runs a Cursor Agent session, moves the card on the board, and sends you a **personal Mattermost DM** with a completion report.
