@@ -76,11 +76,21 @@ export async function postMattermostAlert(webhook: string, run: WorkflowRun, eve
     .filter(Boolean)
     .join('\n');
 
-  await fetch(webhook, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
-  });
+  try {
+    const res = await fetch(webhook, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      console.warn(`[endflow] Mattermost webhook failed (${res.status}): ${body.slice(0, 200)}`);
+    }
+  } catch (err) {
+    console.warn(
+      `[endflow] Mattermost webhook error: ${err instanceof Error ? err.message : err}`,
+    );
+  }
 }
 
 export function friendlyAgentName(agent: string): string {
@@ -98,7 +108,7 @@ export function friendlyAgentName(agent: string): string {
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
-  const sec = Math.round(ms / 1000);
+  const sec = Math.floor(ms / 1000);
   if (sec < 60) return `${sec}s`;
   const min = Math.floor(sec / 60);
   const rem = sec % 60;

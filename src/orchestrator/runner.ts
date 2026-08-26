@@ -214,7 +214,7 @@ export class EndflowOrchestrator {
     );
 
     const hardSuccess = detectSuccess(result.output, result.code, result.streamSuccess);
-    const partial = hardSuccess && detectPartialCompletion(result.output);
+    const partial = detectPartialCompletion(result.output);
     const success = hardSuccess && !partial;
     const status = success ? 'completed' : 'failed';
 
